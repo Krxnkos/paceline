@@ -15,8 +15,11 @@
 	import { code } from '#lib/domain/forecast.ts';
 	import { diffDays, fmtRelative } from '#lib/domain/dates.ts';
 	import { SYNTAX_REFERENCE } from '#lib/domain/parse.ts';
+	import { api } from '#lib/stores/auth.svelte.ts';
 	import type { Task } from '#lib/types.ts';
 
+	let sendTo = $state('');
+	let sendTitle = $state('');
 	const items = $derived(
 		workspace.tasks.filter((t) => t.inbox && t.status !== 'done').sort((a, b) => a.code - b.code)
 	);
@@ -61,6 +64,37 @@
 		inbox
 		placeholder="Anything on your mind · it lands here until it has a project, date or estimate"
 	/>
+
+	<form
+		class="flex flex-wrap items-center gap-2 border border-line px-3 py-2.5"
+		onsubmit={async (e) => {
+			e.preventDefault();
+			if (!sendTo.trim() || !sendTitle.trim()) return;
+			const r = await api('POST', '/api/drop', { to: sendTo, title: sendTitle });
+			if (r.ok) {
+				toast(`Sent to ${sendTo.startsWith('@') ? sendTo : `@${sendTo}`}`);
+				sendTitle = '';
+			} else toast(r.error ?? 'That didn’t send.', { tone: 'err' });
+		}}
+	>
+		<span class="font-mono text-[10.5px] tracking-[0.12em] text-muted uppercase"
+			>Send a to-do to</span
+		>
+		<input
+			bind:value={sendTo}
+			placeholder="@username"
+			aria-label="Paceline username"
+			class="h-9 w-36 border border-line-2 bg-transparent px-2.5 font-mono text-[13px] focus:border-ink-3 focus:outline-none"
+		/>
+		<input
+			bind:value={sendTitle}
+			placeholder="What needs doing"
+			aria-label="To-do to send"
+			maxlength="200"
+			class="h-9 min-w-0 flex-1 border border-line-2 bg-transparent px-2.5 text-[14px] focus:border-ink-3 focus:outline-none"
+		/>
+		<Button size="sm" type="submit" disabled={!sendTo.trim() || !sendTitle.trim()}>Send</Button>
+	</form>
 
 	<div class="flex flex-wrap items-start gap-6">
 		<Panel title="To triage" meta={String(items.length).padStart(2, '0')} class="flex-[2_1_560px]">

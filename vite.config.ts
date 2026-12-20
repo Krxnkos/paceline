@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'vitest/config';
 import adapter from '@sveltejs/adapter-cloudflare';
@@ -49,6 +50,10 @@ export default defineConfig({
 					name: 'server',
 					environment: 'node',
 					include: ['src/**/*.{test,spec}.{js,ts}'],
+					// Use this package's CommonJS build in tests: its ESM wrapper breaks when inlined.
+					alias: {
+						obscenity: fileURLToPath(new URL('./node_modules/obscenity/dist/index.js', import.meta.url))
+					},
 					exclude: ['src/**/*.svelte.{test,spec}.{js,ts}']
 				}
 			}

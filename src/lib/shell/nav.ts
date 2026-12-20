@@ -14,6 +14,22 @@ export const NAV: { group: string; items: NavEntry[] }[] = [
 		group: 'Plan',
 		items: [
 			{
+				href: '/home',
+				label: 'Home',
+				icon: 'home',
+				index: '00',
+				sub: 'Your day at a glance',
+				key: 'h'
+			},
+			{
+				href: '/todo',
+				label: 'Smart to-do',
+				icon: 'sparkle',
+				index: '15',
+				sub: 'Say it, and it’s planned',
+				key: 'd'
+			},
+			{
 				href: '/today',
 				label: 'Today',
 				icon: 'today',
@@ -118,6 +134,14 @@ export const NAV: { group: string; items: NavEntry[] }[] = [
 				index: '10',
 				sub: 'How the time went',
 				key: 's'
+			},
+			{
+				href: '/guide',
+				label: 'Guide',
+				icon: 'flag',
+				index: '16',
+				sub: 'How Paceline works',
+				key: 'g'
 			}
 		]
 	}

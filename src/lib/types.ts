@@ -133,6 +133,8 @@ export interface Meeting {
 	date: ISODate;
 	start: HM;
 	end: HM;
+	/** Synced in from one of the person's calendars (its id); replaced on every sync. */
+	source?: string;
 }
 
 export interface Goal {
@@ -190,6 +192,14 @@ export interface Settings {
 	focusPreset?: FocusPreset;
 	/** Eisenhower: "urgent" means due within this many days. */
 	urgentDays?: number;
+	/** Fill in time, category, labels and due date from the words of a capture (on unless turned off). */
+	smartCapture?: boolean;
+	/** Home dashboard: cards hidden and their order. */
+	dashboard?: { hidden: string[]; order: string[] };
+	/** Token for the private calendar feed (null when it's off). */
+	calendarFeed?: string | null;
+	/** Calendars synced in as busy time (ICS links). */
+	calendars?: { id: string; name: string; url: string; color: string; lastSync?: string | null }[];
 	/** Last GTD-style weekly review. */
 	lastReview?: ISODate | null;
 }

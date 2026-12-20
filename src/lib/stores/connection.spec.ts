@@ -17,6 +17,6 @@ describe('safeNext', () => {
 			'?next=%2Flogin',
 			''
 		])
-			expect(safeNext(at(q))).toBe('/today');
+			expect(safeNext(at(q))).toBe('/home');
 	});
 });

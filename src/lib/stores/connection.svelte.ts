@@ -28,7 +28,7 @@ export const CHALLENGE_MESSAGE =
 /** Where to go after signing in: only paths on this site, never another origin. */
 export function safeNext(
 	url: { searchParams: { get(k: string): string | null } },
-	fallback = '/today'
+	fallback = '/home'
 ): string {
 	const n = url.searchParams.get('next') ?? '';
 	return /^\/(?![/\\])/.test(n) && !/^\/(login|signup|reset)\b/.test(n) ? n : fallback;

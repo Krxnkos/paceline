@@ -13,6 +13,10 @@ export const variables = defineEnvVars({
 	EMAIL_FROM: { schema: optional },
 	PUBLIC_ORIGIN: { schema: optional },
 	PBKDF2_ITERATIONS: { schema: optional },
+	/** Claude API key for AI smart to-dos (Pro and Ultimate). Without it the built-in engine is used. */
+	ANTHROPIC_API_KEY: { schema: optional },
+	/** Which Claude model the smart to-do uses (default claude-opus-5-5). */
+	AI_MODEL: { schema: optional },
 	/** Development only; production reaches MongoDB through the paceline-db Worker. */
 	MONGODB_URI: { schema: optional }
 });

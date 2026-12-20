@@ -62,6 +62,25 @@
 		if (want !== theme.choice) theme.set(want);
 	});
 
+	// Once the plan is loaded: bring in shared to-dos and refresh synced calendars.
+	let started = false;
+	$effect(() => {
+		if (workspace.status !== 'ready' || started) return;
+		started = true;
+		untrack(() => {
+			void workspace.pullDrops();
+			void workspace.syncStale();
+		});
+	});
+
+	// Keep the calendar feed current, a few seconds after the plan settles.
+	$effect(() => {
+		void workspace.plan;
+		if (workspace.status !== 'ready' || !workspace.data?.settings.calendarFeed) return;
+		const id = setTimeout(() => untrack(() => void workspace.pushFeed()), 4_000);
+		return () => clearTimeout(id);
+	});
+
 	// Each minute: fix the lit block, and notice when it ends.
 	$effect(() => {
 		void clock.minute;
@@ -74,7 +93,11 @@
 		if (!auth.user || Date.now() - lastCheck < 60_000) return;
 		lastCheck = Date.now();
 		await auth.refresh();
-		if (!connection.issue) await workspace.refresh();
+		if (!connection.issue) {
+			await workspace.refresh();
+			void workspace.pullDrops();
+			void workspace.syncStale();
+		}
 	}
 
 	const ready = $derived(

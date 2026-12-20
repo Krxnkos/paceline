@@ -13,7 +13,9 @@ export const COLLECTIONS = [
 	'limits',
 	'workspaces',
 	'usernames',
-	'audit'
+	'audit',
+	'feeds',
+	'drops'
 ] as const;
 export type Coll = (typeof COLLECTIONS)[number];
 
@@ -81,7 +83,10 @@ export class MongoCore implements Gateway {
 			db.collection('sessions').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
 			db.collection('codes').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
 			db.collection('codes').createIndex({ userId: 1 }),
-			db.collection('limits').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 })
+			db.collection('limits').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+			db.collection('feeds').createIndex({ userId: 1, kind: 1 }),
+			db.collection('drops').createIndex({ userId: 1, at: 1 }),
+			db.collection('drops').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 })
 		]);
 	}
 
