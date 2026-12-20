@@ -9,6 +9,8 @@
 	import ConfirmButton from '#lib/ui/ConfirmButton.svelte';
 	import ThemePicker from '#lib/ui/ThemePicker.svelte';
 	import PlanBadge from '#lib/ui/PlanBadge.svelte';
+	import SyncSettings from '#lib/task/SyncSettings.svelte';
+	import PlanTable from '#lib/ui/PlanTable.svelte';
 	import { TIERS } from '#lib/tiers.ts';
 	import Icon from '#lib/ui/Icon.svelte';
 	import { workspace } from '#lib/stores/workspace.svelte.ts';
@@ -426,6 +428,14 @@
 			</Field>
 			<div class="flex flex-col gap-1 sm:col-span-2">
 				<Toggle
+					label="Smart capture"
+					hint="fill in time, category, labels and due date from the words"
+					checked={s.smartCapture !== false}
+					onchange={(v) => workspace.updateSettings({ smartCapture: v })}
+				/>
+			</div>
+			<div class="flex flex-col gap-1 sm:col-span-2">
+				<Toggle
 					label="Fill free time with quick wins"
 					hint="gaps and reserved time nobody needed"
 					checked={s.fillQuickWins !== false}
@@ -599,6 +609,9 @@
 		</div>
 	</Panel>
 
+	<span id="sync" class="-mt-6 block scroll-mt-20"></span>
+	<SyncSettings />
+
 	<Panel title="Leave" meta="{s.leave.length} day{s.leave.length === 1 ? '' : 's'}">
 		<div class="flex flex-col gap-3 p-[18px]">
 			<form
@@ -687,6 +700,7 @@
 		</div>
 	</Panel>
 
+	<span id="plan" class="-mt-6 block scroll-mt-20"></span>
 	<Panel title="Plan">
 		<div class="grid gap-3 p-[18px] sm:grid-cols-3">
 			{#each Object.values(TIERS) as t (t.id)}
@@ -703,6 +717,10 @@
 				</div>
 			{/each}
 		</div>
+		<details class="border-t border-line px-[18px] py-3">
+			<summary class="cursor-pointer text-[13.5px] font-semibold">Compare every feature</summary>
+			<div class="pt-3"><PlanTable current={auth.user?.tier} /></div>
+		</details>
 	</Panel>
 
 	<Panel title="Account">

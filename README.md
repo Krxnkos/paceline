@@ -178,6 +178,46 @@ from the console.
 
 Project and goal limits are enforced on the server. Theme, Timeline and export gates are in the app.
 
+## Home, Smart to-do, sync and sharing
+
+- **Home** (`/home`) is the landing page: a dashboard of cards (now, smart add, today, list, inbox, coming up,
+  quick wins, focus, next 7 days, goals). _Customise_ hides and reorders them; the layout is saved per person.
+- **Smart to-do** (`/todo`) turns plain words into a planned task. The built-in engine
+  (`src/lib/domain/smart.ts`) runs in the browser on every plan: verbs and deadlines set the time, category,
+  priority and due date, and similar finished tasks teach it the person's real pace and usual labels. The capture
+  bar uses it too (_Smart capture_ in Settings ▸ Planner).
+- **AI suggestions** (Pro 30 a day, Ultimate 200) call Claude from the Worker (`src/lib/server/ai.ts`,
+  `/api/smart`) with structured output, then check every value against the person's own categories, labels and
+  projects. Server-side fallback is on, so a declined request is retried on another model.
+- **Calendar sync:** a private ICS feed (`/cal/<token>.ics`) of the next four weeks for Google, Apple or Outlook,
+  and imported ICS calendars (fetched through `/api/calendar/fetch`, read in the browser) as busy time.
+- **Inbox sharing:** a share link (`/to/<token>`) anyone can use to send a to-do, and on Pro and Ultimate,
+  sending to another user's @username. Items wait in the `drops` collection until the owner's app collects them.
+- **Onboarding** is a seven-step tour (week, planning style, smart to-do demo, sync, plans). `/guide` repeats it
+  any time, with the plan comparison (`FEATURES` in `src/lib/tiers.ts`).
+
+### Turning on AI
+
+```bash
+npx wrangler secret put ANTHROPIC_API_KEY
+```
+
+Paste a key from the Claude Console (console.anthropic.com ▸ API keys) when asked. The default model is
+`claude-opus-5-5` at low effort. To use another model, set the `AI_MODEL` variable in `wrangler.jsonc`, for example
+`"AI_MODEL": "claude-haiku-5-5"` for the lowest cost. Without a key, everyone gets the built-in engine.
+
+### Deploying this version
+
+The new `feeds` and `drops` collections live behind the database Worker, so deploy it first:
+
+```bash
+npm run deploy:db
+npm run deploy
+```
+
+Calendar apps (Google especially) fetch the feed from their own servers, which Cloudflare's **Bot Fight Mode**
+blocks. Keep it off for the feed to work.
+
 ## Planning methods
 
 Paceline isn't tied to one way of working. Under **Settings ▸ Planning method** (also asked at sign-up):

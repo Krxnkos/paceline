@@ -57,7 +57,11 @@ export const ICONS = {
 	chevronUp: '<path d="M6 15l6-6 6 6"/>',
 	matrix: '<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>',
 	review: '<path d="M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/>',
-	moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/>'
+	moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/>',
+	home: '<path d="M4 11l8-7 8 7M6 9.5V20h12V9.5"/>',
+	sparkle:
+		'<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/>',
+	share: '<path d="M8 12h8M14 8l4 4-4 4M4 5v14"/>'
 } as const;
 
 export type IconName = keyof typeof ICONS;

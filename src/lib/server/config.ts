@@ -5,7 +5,9 @@ import {
 	SIGNUP_ALLOWLIST,
 	RESEND_API_KEY,
 	EMAIL_FROM,
-	PUBLIC_ORIGIN
+	PUBLIC_ORIGIN,
+	ANTHROPIC_API_KEY,
+	AI_MODEL
 } from '$app/env/private';
 import { error } from '@sveltejs/kit';
 
@@ -29,7 +31,9 @@ export function config() {
 		signupOpen: (email: string) => (allowlist.length ? allowlist.includes(email) : dev),
 		resendKey: RESEND_API_KEY ?? '',
 		emailFrom: EMAIL_FROM || 'Paceline <no-reply@krxnkos.xyz>',
-		origin: PUBLIC_ORIGIN || ''
+		origin: PUBLIC_ORIGIN || '',
+		anthropicKey: ANTHROPIC_API_KEY ?? '',
+		aiModel: AI_MODEL || 'claude-opus-5-5'
 	};
 }
 

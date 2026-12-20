@@ -2,9 +2,9 @@
 	import { page } from '$app/state';
 
 	const tabs: { href: string; label: string }[] = [
+		{ href: '/home', label: 'Home' },
 		{ href: '/today', label: 'Today' },
 		{ href: '/week', label: 'Week' },
-		{ href: '/board', label: 'Board' },
 		{ href: '/insights', label: 'Insights' }
 	];
 </script>

@@ -8,8 +8,10 @@ import type {
 	Task,
 	Workspace
 } from '../types.ts';
-import { addDays, addMonths, fmtShort, minToHM, nowMin } from '../domain/dates.ts';
+import { addDays, addMonths, fmtDur, fmtShort, hmToMin, minToHM, nowMin } from '../domain/dates.ts';
 import { parseCapture, type Parsed } from '../domain/parse.ts';
+import { suggest, type SmartContext, type Suggestion } from '../domain/smart.ts';
+import { parseIcs } from '../domain/ics.ts';
 import { buildPlan, quickMin, remainingMin, reservedSlots } from '../domain/plan.ts';
 import { alerts, blockers, code } from '../domain/forecast.ts';
 import { blankWorkspace, exampleWorkspace, newTask, uid } from '../domain/seed.ts';
@@ -374,8 +376,10 @@ class WorkspaceStore {
 			toast(`Meeting added · ${fmtShort(m.date)} ${m.start}`);
 			return m;
 		}
+		// Smart capture: work out whatever the words didn't say outright.
+		const sg = this.settings?.smartCapture !== false ? suggest(text, this.smartContext()) : null;
 		return this.#change((ws) => {
-			let projectId = p.projectId ?? opts.defaults?.projectId ?? null;
+			let projectId = p.projectId ?? opts.defaults?.projectId ?? sg?.projectId ?? null;
 			if (p.newProject && this.canAdd('projects')) {
 				const proj: Project = {
 					id: uid(),
@@ -387,28 +391,242 @@ class WorkspaceStore {
 				ws.projects.push(proj);
 				projectId = proj.id;
 			}
-			const hasShape = !!(projectId || p.due || p.est);
+			const hasShape = !!(projectId || p.due || p.est || sg);
 			const t = newTask(ws.nextCode++, clock.today, {
 				...opts.defaults,
 				title: p.title,
 				projectId,
-				priority: p.imp ?? opts.defaults?.priority ?? 3,
+				priority: p.imp ?? opts.defaults?.priority ?? sg?.priority ?? 3,
 				scope: p.personal && this.tier.personal ? 'personal' : opts.defaults?.scope,
-				category: p.cat ?? opts.defaults?.category ?? this.defaultCategory(p.quick),
-				due: p.due ?? opts.defaults?.due ?? null,
-				estimateMin: p.est ?? (p.quick ? 10 : 30),
+				category: p.cat ?? opts.defaults?.category ?? sg?.category ?? this.defaultCategory(p.quick),
+				due: p.due ?? opts.defaults?.due ?? sg?.due ?? null,
+				estimateMin: p.est ?? sg?.estimateMin ?? (p.quick ? 10 : 30),
+				labels: sg?.labels.length ? sg.labels : opts.defaults?.labels,
 				start: p.start ?? 'auto',
 				startDate: p.startDate ?? null,
 				repeat: p.repeat ?? '',
-				quick: !!p.quick,
+				quick: !!(p.quick ?? sg?.quick),
 				inbox: opts.inbox ?? (!p.quick && !hasShape && !opts.defaults),
 				status: 'next'
 			});
 			ws.tasks.push(t);
 			const where = t.inbox ? 'Captured to Inbox' : t.quick ? 'Quick win added' : 'Added to plan';
-			toast(`${where} · ${code(t.code)}`, { action: 'Open', onAction: () => openTask(t.id) });
+			const bits = sg
+				? ` · ${fmtDur(t.estimateMin)} · ${t.category}${t.due ? ` · due ${fmtShort(t.due)}` : ''}`
+				: '';
+			toast(`${where} · ${code(t.code)}${bits}`, {
+				action: 'Open',
+				onAction: () => openTask(t.id)
+			});
 			return t;
 		});
+	}
+
+	// ── Calendar sync ─────────────────────────────────────────
+
+	/** The private feed link, for Google, Apple or Outlook to subscribe to. */
+	feedUrl = $derived(
+		this.data?.settings.calendarFeed && typeof location !== 'undefined'
+			? `${location.origin}/cal/${this.data.settings.calendarFeed}.ics`
+			: null
+	);
+
+	async enableFeed() {
+		const r = await api<{ token: string }>('POST', '/api/calendar/feed', {});
+		if (!r.ok || !r.data) return toast(r.error ?? 'Couldn’t make the feed.', { tone: 'err' });
+		this.updateSettings({ calendarFeed: r.data.token });
+		this.#feedSig = '';
+		await this.pushFeed();
+		toast('Calendar feed ready · add the link to your calendar app');
+	}
+
+	async disableFeed() {
+		await api('DELETE', '/api/calendar/feed', {});
+		this.updateSettings({ calendarFeed: null });
+		toast('Calendar feed off · the old link no longer works');
+	}
+
+	#feedSig = '';
+	/** Send the next four weeks of blocks and meetings to the feed, when they changed. */
+	async pushFeed() {
+		if (!this.data?.settings.calendarFeed) return;
+		const to = addDays(clock.today, 28);
+		const events = [
+			...this.plan.blocks
+				.filter((b) => b.date >= clock.today && b.date <= to)
+				.map((b) => {
+					const t = this.task(b.taskId);
+					return {
+						uid: `b-${b.taskId}-${b.date}-${b.start}`,
+						title: t ? `${t.quick ? '⚡ ' : ''}${t.title}` : 'Focus',
+						date: b.date,
+						start: b.start,
+						end: b.end,
+						note: t ? `${code(t.code)} · ${t.category} · planned by Paceline` : ''
+					};
+				}),
+			...this.meetings
+				.filter((m) => !m.source && m.date >= clock.today && m.date <= to)
+				.map((m) => ({
+					uid: `m-${m.id}`,
+					title: m.title,
+					date: m.date,
+					start: hmToMin(m.start),
+					end: hmToMin(m.end),
+					note: 'Meeting'
+				}))
+		].slice(0, 600);
+		const sig = JSON.stringify(events);
+		if (sig === this.#feedSig) return;
+		const r = await api('PUT', '/api/calendar/feed', { events });
+		if (r.ok) this.#feedSig = sig;
+	}
+
+	addCalendar(name: string, url: string) {
+		const list = this.settings.calendars ?? [];
+		if (list.length >= this.tier.calendars) {
+			toast(
+				`${this.tier.label} includes ${this.tier.calendars} synced calendar${this.tier.calendars === 1 ? '' : 's'}. Upgrade for more.`,
+				{ tone: 'err' }
+			);
+			return;
+		}
+		const cal = {
+			id: uid(),
+			name: name.trim().slice(0, 40) || 'Calendar',
+			url: url.trim(),
+			color: 'ice',
+			lastSync: null
+		};
+		this.updateSettings({ calendars: [...list, cal] });
+		void this.syncCalendar(cal.id);
+	}
+
+	removeCalendar(id: string) {
+		this.#change((ws) => {
+			ws.settings.calendars = (ws.settings.calendars ?? []).filter((c) => c.id !== id);
+			ws.meetings = ws.meetings.filter((m) => m.source !== id);
+		});
+		toast('Calendar removed · its events are gone from your plan');
+	}
+
+	syncing = $state<string | null>(null);
+	/** Pull one calendar in as busy time for the next two months. */
+	async syncCalendar(id: string): Promise<boolean> {
+		const cal = this.settings.calendars?.find((c) => c.id === id);
+		if (!cal) return false;
+		this.syncing = id;
+		const r = await api<{ text: string }>('POST', '/api/calendar/fetch', { url: cal.url });
+		this.syncing = null;
+		if (!r.ok || !r.data) {
+			toast(`${cal.name}: ${r.error ?? 'couldn’t sync'}`, { tone: 'err' });
+			return false;
+		}
+		const events = parseIcs(r.data.text, addDays(clock.today, -7), addDays(clock.today, 60), 1500);
+		const ws = this.data!;
+		ws.meetings = [
+			...ws.meetings.filter((m) => m.source !== id),
+			...events.map((e) => ({
+				id: `${id}:${e.uid}`.slice(0, 120),
+				title: e.title,
+				date: e.date,
+				start: e.start,
+				end: e.end,
+				source: id
+			}))
+		];
+		ws.settings.calendars = (ws.settings.calendars ?? []).map((c) =>
+			c.id === id ? { ...c, lastSync: new Date().toISOString() } : c
+		);
+		this.#persist();
+		return true;
+	}
+
+	/** Re-sync calendars older than an hour (on load and when coming back to the tab). */
+	async syncStale() {
+		for (const c of this.settings?.calendars ?? []) {
+			const age = c.lastSync ? Date.now() - new Date(c.lastSync).getTime() : Infinity;
+			if (age > 3_600_000) await this.syncCalendar(c.id);
+		}
+	}
+
+	// ── Shared inbox ──────────────────────────────────────────
+
+	/** Bring in to-dos other people sent: they land in the Inbox to triage. */
+	async pullDrops() {
+		if (!this.data) return;
+		const r = await api<{
+			drops: { id: string; title: string; notes: string; from: string; via: string }[];
+		}>('GET', '/api/drops');
+		const drops = r.data?.drops ?? [];
+		if (!r.ok || !drops.length) return;
+		this.#change((ws) => {
+			for (const d of drops)
+				ws.tasks.push(
+					newTask(ws.nextCode++, clock.today, {
+						title: d.title,
+						notes: `From ${d.from}${d.notes ? `\n\n${d.notes}` : ''}`,
+						inbox: true,
+						category: this.defaultCategory(),
+						status: 'next'
+					})
+				);
+		});
+		await api('DELETE', '/api/drops', { ids: drops.map((d) => d.id) });
+		const who = [...new Set(drops.map((d) => d.from))];
+		toast(
+			`${drops.length} to-do${drops.length === 1 ? '' : 's'} arrived in your Inbox from ${who.slice(0, 2).join(' and ')}${who.length > 2 ? ' and others' : ''}`,
+			{ action: 'Open', onAction: () => openTask(this.tasks.at(-1)!.id) }
+		);
+	}
+
+	// ── Smart to-do ───────────────────────────────────────────
+
+	/** What the smart engine learns from: this person's lists and their own past tasks. */
+	smartContext(): SmartContext {
+		return {
+			today: clock.today,
+			categories: this.catNames,
+			labels: this.labels.map((l) => ({ id: l.id, name: l.name })),
+			projects: this.projects,
+			history: this.tasks
+		};
+	}
+
+	/** Instant, free suggestion from the built-in engine. */
+	suggest(text: string): Suggestion {
+		return suggest(text, this.smartContext());
+	}
+
+	/** AI suggestion (Pro and Ultimate). Returns null with a message when it can't be used. */
+	async suggestAI(
+		text: string
+	): Promise<{ suggestion: Suggestion | null; error?: string; left?: number }> {
+		const r = await api<{
+			suggestion?: Omit<Suggestion, 'source'>;
+			left?: number;
+			message?: string;
+		}>('POST', '/api/smart', { text, today: clock.today });
+		if (!r.ok || !r.data?.suggestion) return { suggestion: null, error: r.error };
+		return { suggestion: { ...r.data.suggestion, source: 'ai' }, left: r.data.left };
+	}
+
+	/** Add a to-do with its worked-out details. */
+	addSmart(s: Suggestion): Task {
+		const t = this.addTask({
+			title: s.title,
+			estimateMin: s.estimateMin,
+			category: s.category,
+			labels: s.labels,
+			priority: s.priority,
+			due: s.due,
+			quick: s.quick,
+			projectId: s.projectId,
+			subtasks: s.subtasks.map((title) => ({ id: uid(), title, done: false })),
+			inbox: false,
+			status: 'next'
+		});
+		return t;
 	}
 
 	// ── Tasks ─────────────────────────────────────────────────

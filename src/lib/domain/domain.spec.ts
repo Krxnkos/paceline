@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { addDays, fmtDur, weekStart } from './dates.ts';
 import { parseCapture, parseDateWord, parseEstimate } from './parse.ts';
 import { awayLabel } from './dates.ts';
+import { suggest } from './smart.ts';
+import { parseIcs, writeIcs } from './ics.ts';
 import { buildPlan, dayCapacity, isPersonalDay, remainingMin, reservedSlots } from './plan.ts';
 import {
 	blockers,
@@ -528,5 +530,114 @@ describe('your own categories and days', () => {
 		expect(awayLabel({ kind: 'uni' })).toBe('Away');
 		const d = defaultSettings();
 		expect([1, 2, 3, 4, 5].every((n) => d.pattern[n as 1].kind === 'work')).toBe(true);
+	});
+});
+
+describe('smart to-do (built-in engine)', () => {
+	const ctx = (history: ReturnType<typeof newTask>[] = []) => ({
+		today: TODAY,
+		categories: ['Deep Work', 'Study', 'Admin', 'Comms', 'Review'],
+		labels: [{ id: 'lb-c', name: 'Client' }],
+		projects: [{ id: 'p1', name: 'Test Fixture Rev B' }],
+		history
+	});
+
+	it('reads a quick message with a deadline', () => {
+		const s = suggest('Email Sam the budget by Friday', ctx());
+		expect(s).toMatchObject({ estimateMin: 10, category: 'Comms', due: '2026-10-30', quick: true });
+		expect(s.title).toBe('Email Sam the budget');
+	});
+
+	it('sizes making work as a proper block', () => {
+		const s = suggest('Write the Q3 report', ctx());
+		expect(s).toMatchObject({ estimateMin: 90, category: 'Deep Work', quick: false });
+	});
+
+	it('learns real time, category and labels from similar finished tasks', () => {
+		const past = [70, 80, 75].map((m, i) =>
+			newTask(i + 1, '2026-10-01', {
+				title: 'Weekly report for Jo',
+				status: 'done',
+				loggedMin: m,
+				category: 'Review',
+				labels: ['lb-c']
+			})
+		);
+		const s = suggest('Weekly report for the client', ctx(past));
+		expect(s).toMatchObject({ estimateMin: 75, category: 'Review', labels: ['lb-c'] });
+	});
+
+	it('lets capture syntax win over guesses', () => {
+		const s = suggest('Call the bank 45m #admin !1', ctx());
+		expect(s).toMatchObject({
+			estimateMin: 45,
+			category: 'Admin',
+			priority: 1,
+			title: 'Call the bank'
+		});
+	});
+
+	it('raises urgent work', () => {
+		expect(suggest('Urgent: fix the login bug', ctx()).priority).toBe(2);
+	});
+});
+
+describe('calendar files', () => {
+	const ics = [
+		'BEGIN:VCALENDAR',
+		'VERSION:2.0',
+		'BEGIN:VEVENT',
+		'UID:one',
+		'DTSTART:20261029T100000',
+		'DTEND:20261029T110000',
+		'SUMMARY:Dentist\\, check-up',
+		'END:VEVENT',
+		'BEGIN:VEVENT',
+		'UID:weekly',
+		'DTSTART:20261026T090000',
+		'DURATION:PT30M',
+		'RRULE:FREQ=WEEKLY;BYDAY=MO,WE;COUNT=6',
+		'EXDATE:20261028T090000',
+		'SUMMARY:Stand-up with a very long name that runs on',
+		' and on',
+		'END:VEVENT',
+		'BEGIN:VEVENT',
+		'UID:allday',
+		'DTSTART;VALUE=DATE:20261030',
+		'SUMMARY:Holiday',
+		'END:VEVENT',
+		'BEGIN:VEVENT',
+		'UID:free',
+		'DTSTART:20261030T120000',
+		'DTEND:20261030T130000',
+		'TRANSP:TRANSPARENT',
+		'SUMMARY:Maybe lunch',
+		'END:VEVENT',
+		'END:VCALENDAR'
+	].join('\r\n');
+
+	it('reads timed events, expands repeats and skips all-day, free and excluded ones', () => {
+		const ev = parseIcs(ics, '2026-10-26', '2026-11-10');
+		expect(ev.map((e) => `${e.date} ${e.start}-${e.end} ${e.title}`)).toEqual([
+			'2026-10-26 09:00-09:30 Stand-up with a very long name that runs onand on',
+			'2026-10-29 10:00-11:00 Dentist, check-up',
+			'2026-11-02 09:00-09:30 Stand-up with a very long name that runs onand on',
+			'2026-11-04 09:00-09:30 Stand-up with a very long name that runs onand on',
+			'2026-11-09 09:00-09:30 Stand-up with a very long name that runs onand on'
+		]);
+	});
+
+	it('ignores files that aren’t calendars', () => {
+		expect(parseIcs('<html>nope</html>', '2026-10-01', '2026-12-01')).toEqual([]);
+	});
+
+	it('writes a feed calendar apps can read back', () => {
+		const out = writeIcs('Paceline', [
+			{ uid: 'b1', title: 'Write report; draft, v2', date: '2026-10-29', start: 600, end: 690 }
+		]);
+		expect(out).toContain('DTSTART:20261029T100000');
+		expect(out).toContain('SUMMARY:Write report\\; draft\\, v2');
+		const back = parseIcs(out, '2026-10-29', '2026-10-29');
+		expect(back[0]).toMatchObject({ date: '2026-10-29', start: '10:00', end: '11:30' });
 	});
 });

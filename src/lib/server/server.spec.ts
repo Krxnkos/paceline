@@ -12,6 +12,8 @@ import * as v from './validate.ts';
 import { checkUsername } from './username.ts';
 import { parseDuration, tokenize } from './console.ts';
 import { effectiveTier } from '../tiers.ts';
+import { safeCalendarUrl, TOKEN_RE } from './feeds.ts';
+import { clean } from './ai.ts';
 
 const PEPPER = 'p'.repeat(48);
 
@@ -154,5 +156,93 @@ describe('subscriptions', () => {
 		expect(parseDuration('0d')).toBeUndefined();
 		expect(parseDuration('99999y')).toBeUndefined();
 		expect(tokenize('  grant  @a pro  30d ')).toEqual(['grant', '@a', 'pro', '30d']);
+	});
+});
+
+describe('calendar links', () => {
+	const ok = (u: string) => {
+		try {
+			return safeCalendarUrl(u).href;
+		} catch {
+			return null;
+		}
+	};
+
+	it('accepts public https and webcal links', () => {
+		expect(ok('https://calendar.google.com/calendar/ical/x/basic.ics')).toBe(
+			'https://calendar.google.com/calendar/ical/x/basic.ics'
+		);
+		expect(ok('webcal://p01-calendars.icloud.com/published/2/abc')).toBe(
+			'https://p01-calendars.icloud.com/published/2/abc'
+		);
+	});
+
+	it('refuses anything that could reach private systems', () => {
+		for (const u of [
+			'http://calendar.google.com/x.ics',
+			'https://127.0.0.1/x.ics',
+			'https://10.0.0.5/x.ics',
+			'https://[::1]/x.ics',
+			'https://localhost/x.ics',
+			'https://printer.local/x.ics',
+			'https://intranet/x.ics',
+			'https://user:pw@calendar.google.com/x.ics',
+			'https://calendar.google.com:8443/x.ics',
+			'file:///etc/passwd',
+			'not a url'
+		])
+			expect(ok(u), u).toBeNull();
+	});
+
+	it('only accepts long random tokens for public links', () => {
+		expect(TOKEN_RE.test(randomToken(32))).toBe(true);
+		expect(TOKEN_RE.test('short')).toBe(false);
+		expect(TOKEN_RE.test('a'.repeat(40) + '/..')).toBe(false);
+	});
+});
+
+describe('AI suggestions are checked before use', () => {
+	const ctx = {
+		text: 'Write the Q3 report',
+		today: '2026-12-20',
+		weekday: 'Sunday',
+		categories: ['Deep Work', 'Admin'],
+		labels: [{ id: 'lb1', name: 'Client' }],
+		projects: [{ id: 'p1', name: 'Website' }],
+		examples: []
+	};
+
+	it('keeps only the person’s own categories, labels and projects', () => {
+		const s = clean(
+			{
+				title: 'Write the Q3 report',
+				estimate_minutes: 93,
+				category: 'Made Up',
+				labels: ['Client', 'Invented'],
+				priority: 9,
+				due: '2026-12-24',
+				quick: false,
+				project: 'Nope',
+				subtasks: ['Outline', 'Draft', 'Check', 'Polish', 'Send', 'Extra'],
+				reasons: ['similar reports took 90 min']
+			},
+			ctx
+		);
+		expect(s).toMatchObject({
+			estimateMin: 95,
+			category: 'Deep Work',
+			labels: ['lb1'],
+			priority: 3,
+			due: '2026-12-24',
+			projectId: null
+		});
+		expect(s.subtasks).toHaveLength(5);
+	});
+
+	it('drops impossible dates and silly lengths', () => {
+		const s = clean({ estimate_minutes: 100000, due: '2020-01-01', title: '' }, ctx);
+		expect(s.estimateMin).toBe(600);
+		expect(s.due).toBeNull();
+		expect(s.title).toBe('Write the Q3 report');
 	});
 });
